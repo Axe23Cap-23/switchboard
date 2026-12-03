@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
 import core
+import merlin
 from mcp_server import mcp
 
 
@@ -32,6 +33,9 @@ app = FastAPI(title="ChatGPT / Claude / Grok switchboard", lifespan=lifespan)
 
 # Mount the MCP connector ChatGPT's Plugins/Connectors will talk to
 app.mount("/mcp", mcp.streamable_http_app())
+
+# Merlin voice assistant: page at /merlin, API under /merlin/*
+app.include_router(merlin.router)
 
 
 class IncomingMessage(BaseModel):
