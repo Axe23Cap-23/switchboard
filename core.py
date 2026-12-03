@@ -132,16 +132,25 @@ async def run_grok_dispatcher(task_id: str, content: str, depth: int = 0):
     update_task(task_id, output=final, status="done")
 
 
+async def run_merlin(task_id: str, content: str):
+    import merlin  # imported here to keep core.py free of FastAPI imports at load time
+
+    update_task(task_id, status="in_progress")
+    result = await merlin.ask(content, session_id="switchboard")
+    update_task(task_id, output=result, status="done")
+
+
 DISPATCH_TABLE = {
     "claude_bot": run_claude,
     "grok_bot_a": run_grok_dispatcher,
+    "merlin": run_merlin,
 }
 
 
 async def handle_message(to: str, content: str) -> dict:
     """Shared entrypoint used by both the REST API and the MCP tool."""
     if to not in DISPATCH_TABLE:
-        raise ValueError(f"'{to}' is not a valid target. Use claude_bot or grok_bot_a.")
+        raise ValueError(f"'{to}' is not a valid target. Use claude_bot, grok_bot_a or merlin.")
     task_id = new_task(to, content)
     handler = DISPATCH_TABLE[to]
     await handler(task_id, content)

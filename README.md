@@ -80,3 +80,35 @@ This is a starting scaffold, not a production service:
   marked `"error"` and the rest still complete.
 - **Adding more worker bots**: just add entries to `BOTS` in `app.py` and
   list their IDs under `grok_bot_a`'s `"children"`.
+
+## Merlin — voice Q&A over your numbers
+
+Open **`/merlin`** on your phone or computer (for example
+`https://your-server.onrender.com/merlin`), tap the orb once, then say
+**"Hey Merlin, what were sales yesterday?"**. Merlin reads every report it
+has, asks Claude, and says the answer out loud. You can also say just
+"Hey Merlin", wait for the chime, then ask. Tapping the orb skips the wake
+word. Follow-up questions ("and the week before?") work.
+
+**Getting your numbers in:** export reports (for example from Raptor One)
+as CSV or Excel and either upload them under *Reports & settings* on the
+Merlin page or put them in the `merlin_data/` folder. For numbers that
+should stay live, publish a Google Sheet as CSV (*File → Share → Publish
+to web → CSV*) and list the link(s) in `MERLIN_SHEET_URLS`.
+
+| Env var | What it does |
+|---|---|
+| `ANTHROPIC_API_KEY` | Required. Merlin uses Claude Opus 5.5. |
+| `MERLIN_PASSCODE` | **Set this before you deploy.** Without it anyone with the URL can read your numbers. Enter the same passcode once on the Merlin page. |
+| `MERLIN_SHEET_URLS` | Optional, comma-separated published-CSV Google Sheet links. |
+| `MERLIN_DATA_DIR` | Folder for uploaded reports (default `merlin_data`). On Render, attach a persistent disk and point this at it, or uploads vanish on every redeploy. |
+| `MERLIN_MODEL` | Override the Claude model. |
+
+**Browsers:** the wake word uses the browser's built-in speech
+recognition. It works best in Chrome on Android or desktop, and works in
+Safari on iPhone. The page has to stay open and on screen (it keeps the
+screen awake). The page must be on HTTPS for the mic to work (Render gives
+you this).
+
+Merlin is also a switchboard bot: send `{"to": "merlin", ...}` to
+`/message`, or ask ChatGPT to use the connector with `to = "merlin"`.

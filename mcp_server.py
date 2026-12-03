@@ -24,9 +24,10 @@ async def send_message(to: str, content: str) -> str:
     """Send a task to the switchboard.
 
     Args:
-        to: Which bot should handle this — either "claude_bot" or "grok_bot_a".
+        to: Which bot should handle this — "claude_bot", "grok_bot_a" or "merlin".
             grok_bot_a can delegate pieces of the task to its own worker bots
-            and will report back a combined result.
+            and will report back a combined result. merlin answers questions
+            about the user's business numbers (uploaded reports).
         content: The task or question to send.
     """
     try:

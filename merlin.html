@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#14140f">
+<title>Merlin</title>
+<style>
+  :root {
+    --bg: #14140f; --panel: #1c1c15; --line: #33332a; --text: #e8e6db;
+    --muted: #8c8a7a; --amber: #d9a441; --blue: #5b8fd9; --green: #6ab97a; --red: #d9615b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 16px;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 28px 18px 40px;
+  }
+  h1 { font-weight: 500; letter-spacing: 0.08em; margin: 0 0 4px; font-size: 22px; }
+  .sub { color: var(--muted); font-size: 13px; margin-bottom: 28px; text-align: center; }
+  #orb {
+    width: 150px; height: 150px; border-radius: 50%; border: none; cursor: pointer;
+    background: radial-gradient(circle at 35% 30%, #3a3a2c, #1c1c15 70%);
+    box-shadow: 0 0 0 2px var(--line); transition: box-shadow .25s, transform .25s;
+    color: var(--text); font-size: 15px; letter-spacing: .04em;
+  }
+  #orb.idle      { box-shadow: 0 0 0 2px var(--line); }
+  #orb.waiting   { box-shadow: 0 0 0 2px var(--muted), 0 0 30px -6px var(--muted); }
+  #orb.listening { box-shadow: 0 0 0 3px var(--blue), 0 0 50px -4px var(--blue); transform: scale(1.05); }
+  #orb.thinking  { box-shadow: 0 0 0 3px var(--amber), 0 0 50px -4px var(--amber); animation: pulse 1.2s infinite; }
+  #orb.speaking  { box-shadow: 0 0 0 3px var(--green), 0 0 50px -4px var(--green); }
+  @keyframes pulse { 50% { transform: scale(1.06); } }
+  #status { margin: 18px 0 6px; color: var(--muted); font-size: 14px; min-height: 20px; text-align: center; }
+  #heard { color: var(--muted); font-size: 13px; min-height: 18px; font-style: italic; text-align: center; max-width: 560px; }
+  main { width: 100%; max-width: 560px; margin-top: 22px; }
+  .turn { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .q { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
+  .a { line-height: 1.5; }
+  .row { display: flex; gap: 8px; width: 100%; max-width: 560px; margin-top: 14px; flex-wrap: wrap; }
+  .row input[type=text] {
+    flex: 1; min-width: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; font-size: 15px;
+  }
+  button.small {
+    background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; font-size: 14px; cursor: pointer;
+  }
+  details { width: 100%; max-width: 560px; margin-top: 22px; color: var(--muted); font-size: 14px; }
+  summary { cursor: pointer; }
+  .report { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .report button { background: none; border: none; color: var(--red); cursor: pointer; }
+  .warn { color: var(--amber); font-size: 13px; text-align: center; max-width: 560px; }
+</style>
+</head>
+<body>
+<h1>MERLIN</h1>
+<div class="sub">Say <b>"Hey Merlin"</b> and ask about your numbers — or tap the orb.</div>
+
+<button id="orb" class="idle" aria-label="Start Merlin">Tap to start</button>
+<div id="status">Tap the orb to wake Merlin up.</div>
+<div id="heard"></div>
+<div id="warn" class="warn"></div>
+
+<div class="row">
+  <input id="typed" type="text" placeholder="…or type a question" autocomplete="off">
+  <button class="small" id="send">Ask</button>
+</div>
+
+<main id="log"></main>
+
+<details id="settings">
+  <summary>Reports &amp; settings</summary>
+  <div id="reports" style="margin-top:10px">Loading…</div>
+  <div class="row">
+    <input id="file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm" multiple style="flex:1;color:var(--muted)">
+    <button class="small" id="upload">Upload</button>
+  </div>
+  <div class="row">
+    <input id="pass" type="password" placeholder="Passcode (if the server set one)" autocomplete="off">
+    <button class="small" id="savepass">Save</button>
+  </div>
+  <div class="row">
+    <button class="small" id="reset">Forget this conversation</button>
+    <button class="small" id="mute">Voice replies: on</button>
+  </div>
+</details>
+
+<script>
+// ---------------------------------------------------------------------------
+// Settings
+// ---------------------------------------------------------------------------
+const WAKE = /\b(hey|hi|ok|okay|yo)?\s*(merlin|marlin|merlyn|merlins|merlin's)\b[,.!?]?/i;
+const QUESTION_TIMEOUT_MS = 8000;   // how long Merlin waits for a question after the wake word
+const sessionId = localStorage.merlinSession || (localStorage.merlinSession = Math.random().toString(36).slice(2));
+let passcode = localStorage.merlinPass || "";
+let voiceOn = localStorage.merlinVoice !== "off";
+
+const $ = id => document.getElementById(id);
+const orb = $("orb"), statusEl = $("status"), heardEl = $("heard");
+$("pass").value = passcode;
+$("mute").textContent = "Voice replies: " + (voiceOn ? "on" : "off");
+
+function setState(state, msg) {
+  orb.className = state;
+  orb.textContent = { idle: "Tap to start", waiting: "Say \"Hey Merlin\"", listening: "Listening…",
+                      thinking: "Thinking…", speaking: "Speaking…" }[state];
+  if (msg !== undefined) statusEl.textContent = msg;
+}
+
+// ---------------------------------------------------------------------------
+// Talking to the server
+// ---------------------------------------------------------------------------
+async function api(path, opts = {}) {
+  opts.headers = Object.assign({ "X-Merlin-Passcode": passcode }, opts.headers || {});
+  const res = await fetch(path, opts);
+  if (res.status === 401) throw new Error("Merlin needs the passcode — open Reports & settings.");
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || res.statusText);
+  return res.json();
+}
+
+async function askMerlin(question) {
+  question = question.trim();
+  if (!question) return;
+  stopRecognition();
+  setState("thinking", "Thinking…");
+  heardEl.textContent = "“" + question + "”";
+  const turn = document.createElement("div");
+  turn.className = "turn";
+  turn.innerHTML = '<div class="q"></div><div class="a">…</div>';
+  turn.querySelector(".q").textContent = question;
+  $("log").prepend(turn);
+  let answer;
+  try {
+    answer = (await api("/merlin/ask", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question, session_id: sessionId }),
+    })).answer;
+  } catch (e) {
+    answer = e.message;
+  }
+  turn.querySelector(".a").textContent = answer;
+  await speak(answer);
+  backToWaiting();
+}
+
+// ---------------------------------------------------------------------------
+// Text to speech
+// ---------------------------------------------------------------------------
+function pickVoice() {
+  const voices = speechSynthesis.getVoices().filter(v => v.lang.startsWith("en"));
+  const prefs = ["Daniel", "Google UK English Male", "Arthur", "Alex", "Google US English"];
+  for (const p of prefs) { const v = voices.find(v => v.name.includes(p)); if (v) return v; }
+  return voices[0];
+}
+
+function speak(text) {
+  return new Promise(resolve => {
+    if (!voiceOn || !("speechSynthesis" in window)) return resolve();
+    setState("speaking", "Speaking…");
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = pickVoice(); if (v) u.voice = v;
+    u.rate = 1.02; u.pitch = 0.9;
+    u.onend = u.onerror = () => resolve();
+    speechSynthesis.speak(u);
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Wake word + speech to text (Web Speech API)
+// ---------------------------------------------------------------------------
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, running = false, wantListening = false, awaitingQuestion = false, questionTimer = null;
+let wakeLock = null;
+
+if (!SR) {
+  $("warn").textContent = "This browser can't do voice recognition. Use Chrome (Android or desktop) or Safari on iPhone — or type your question below.";
+}
+
+function startRecognition() {
+  if (!SR || running) return;
+  const me = rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = "en-US";
+  rec.onresult = onResult;
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") {
+      wantListening = false;
+      setState("idle", "Microphone permission was blocked. Allow the mic for this site, then tap the orb.");
+    }
+  };
+  rec.onend = () => {
+    if (me !== rec) return;  // an older, aborted recognizer finishing late
+    running = false;
+    // Browsers stop listening every so often; quietly restart while we're supposed to be on.
+    if (wantListening && !orb.classList.contains("thinking") && !orb.classList.contains("speaking")) {
+      setTimeout(startRecognition, 250);
+    }
+  };
+  try { rec.start(); running = true; } catch (_) {}
+}
+
+function stopRecognition() {
+  clearTimeout(questionTimer);
+  awaitingQuestion = false;
+  if (rec && running) { try { rec.abort(); } catch (_) {} }
+  running = false;
+}
+
+function backToWaiting() {
+  if (!wantListening) return setState("idle", "Tap the orb to wake Merlin up.");
+  setState("waiting", "Waiting for “Hey Merlin”…");
+  startRecognition();
+}
+
+function listenForQuestion() {
+  awaitingQuestion = true;
+  setState("listening", "Yes? Ask your question.");
+  clearTimeout(questionTimer);
+  questionTimer = setTimeout(() => {
+    awaitingQuestion = false;
+    heardEl.textContent = "";
+    setState("waiting", "Waiting for “Hey Merlin”…");
+  }, QUESTION_TIMEOUT_MS);
+}
+
+function chime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = 880; g.gain.value = 0.08;
+    o.connect(g); g.connect(ctx.destination);
+    o.start(); o.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.12);
+    o.stop(ctx.currentTime + 0.18);
+  } catch (_) {}
+}
+
+function onResult(event) {
+  for (let i = event.resultIndex; i < event.results.length; i++) {
+    const r = event.results[i];
+    const text = r[0].transcript.trim();
+    if (!text) continue;
+
+    if (awaitingQuestion) {
+      heardEl.textContent = text;
+      clearTimeout(questionTimer);
+      if (r.isFinal) return askMerlin(text);
+      questionTimer = setTimeout(() => askMerlin(text), 2500); // finalize if the browser is slow to
+      continue;
+    }
+
+    const m = text.match(WAKE);
+    if (!m) continue;
+    const after = text.slice(m.index + m[0].length).trim();
+    if (r.isFinal) {
+      if (after.split(/\s+/).length >= 2) return askMerlin(after);   // "Hey Merlin, what were sales yesterday?"
+      chime(); listenForQuestion();                                 // just "Hey Merlin"
+    } else {
+      heardEl.textContent = text;
+    }
+  }
+}
+
+async function keepScreenOn() {
+  try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (_) {}
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && wantListening) { keepScreenOn(); startRecognition(); }
+});
+
+orb.addEventListener("click", () => {
+  // Tapping the orb: first tap turns Merlin on; later taps skip the wake word and listen right away.
+  speechSynthesis.cancel();
+  if (!SR) return $("typed").focus();
+  if (!wantListening) {
+    wantListening = true;
+    keepScreenOn();
+    speechSynthesis.speak(new SpeechSynthesisUtterance("")); // unlocks audio on iPhone
+    backToWaiting();
+    return;
+  }
+  if (!running) startRecognition();
+  chime(); listenForQuestion();
+});
+
+// ---------------------------------------------------------------------------
+// Typed questions, reports, settings
+// ---------------------------------------------------------------------------
+$("send").onclick = () => { const q = $("typed").value; $("typed").value = ""; askMerlin(q); };
+$("typed").addEventListener("keydown", e => { if (e.key === "Enter") $("send").click(); });
+
+$("savepass").onclick = () => { passcode = localStorage.merlinPass = $("pass").value.trim(); loadReports(); };
+$("mute").onclick = () => {
+  voiceOn = !voiceOn; localStorage.merlinVoice = voiceOn ? "on" : "off";
+  $("mute").textContent = "Voice replies: " + (voiceOn ? "on" : "off");
+};
+$("reset").onclick = async () => {
+  await api("/merlin/reset", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question: "", session_id: sessionId }) }).catch(() => {});
+  $("log").innerHTML = "";
+};
+
+async function loadReports() {
+  const box = $("reports");
+  try {
+    const { reports, sheets } = await api("/merlin/reports");
+    box.innerHTML = "";
+    if (!reports.length && !sheets) box.textContent = "No reports yet. Upload CSV or Excel exports below.";
+    reports.forEach(r => {
+      const row = document.createElement("div");
+      row.className = "report";
+      const when = new Date(r.updated * 1000).toLocaleString();
+      row.innerHTML = `<span></span><button title="Remove">✕</button>`;
+      row.querySelector("span").textContent = `${r.name} · ${when}`;
+      row.querySelector("button").onclick = async () => {
+        if (!confirm("Remove " + r.name + "?")) return;
+        await api("/merlin/reports/" + encodeURIComponent(r.name), { method: "DELETE" });
+        loadReports();
+      };
+      box.appendChild(row);
+    });
+    if (sheets) {
+      const row = document.createElement("div");
+      row.className = "report";
+      row.textContent = `${sheets} live Google Sheet${sheets > 1 ? "s" : ""}`;
+      box.appendChild(row);
+    }
+  } catch (e) { box.textContent = e.message; }
+}
+
+$("upload").onclick = async () => {
+  const files = $("file").files;
+  for (const f of files) {
+    const fd = new FormData(); fd.append("file", f);
+    try { await api("/merlin/upload", { method: "POST", body: fd }); }
+    catch (e) { alert(f.name + ": " + e.message); }
+  }
+  $("file").value = "";
+  loadReports();
+};
+
+speechSynthesis.onvoiceschanged = () => {};
+loadReports();
+</script>
+</body>
+</html>
