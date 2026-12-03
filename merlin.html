@@ -39,7 +39,7 @@
   .q { color: var(--muted); font-size: 13px; margin-bottom: 6px; }
   .a { line-height: 1.5; }
   .row { display: flex; gap: 8px; width: 100%; max-width: 560px; margin-top: 14px; flex-wrap: wrap; }
-  .row input[type=text] {
+  .row input[type=text], .row input[type=password] {
     flex: 1; min-width: 0; background: var(--panel); color: var(--text); border: 1px solid var(--line);
     border-radius: 8px; padding: 10px 12px; font-size: 15px;
   }
@@ -62,6 +62,10 @@
 <div id="status">Tap the orb to wake Merlin up.</div>
 <div id="heard"></div>
 <div id="warn" class="warn"></div>
+<div id="iosTip" class="warn" style="display:none;color:var(--muted)">
+  iPhone tip: keep this Safari tab open with the screen on. For hands-free use with the screen off,
+  set up the Siri shortcut (see <b>Reports &amp; settings</b>).
+</div>
 
 <div class="row">
   <input id="typed" type="text" placeholder="…or type a question" autocomplete="off">
@@ -80,6 +84,17 @@
   <div class="row">
     <input id="pass" type="password" placeholder="Passcode (if the server set one)" autocomplete="off">
     <button class="small" id="savepass">Save</button>
+  </div>
+  <div id="siri" style="margin-top:14px;line-height:1.5">
+    <b style="color:var(--text)">Siri shortcut (iPhone, hands-free)</b><br>
+    Lets you say <b>"Hey Siri, Merlin"</b> even with the phone locked. In the Shortcuts app tap <b>+</b>, name it <b>Merlin</b>, and add:
+    <ol style="padding-left:20px;margin:6px 0">
+      <li><b>Dictate Text</b> (Stop Listening: After Pause)</li>
+      <li><b>Get Contents of URL</b> — URL <code id="siriUrl"></code>, Method <b>POST</b>,
+          Headers: <code>X-Merlin-Passcode</code> = your passcode,
+          Request Body <b>Form</b>: <code>question</code> = <i>Dictated Text</i></li>
+      <li><b>Speak Text</b> — <i>Contents of URL</i></li>
+    </ol>
   </div>
   <div class="row">
     <button class="small" id="reset">Forget this conversation</button>
@@ -174,6 +189,9 @@ function speak(text) {
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, running = false, wantListening = false, awaitingQuestion = false, questionTimer = null;
 let wakeLock = null;
+const IS_IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+               (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+let needsTap = false, everListened = false;   // iPhone sometimes refuses to restart listening without a tap
 
 if (!SR) {
   $("warn").textContent = "This browser can't do voice recognition. Use Chrome (Android or desktop) or Safari on iPhone — or type your question below.";
@@ -188,15 +206,26 @@ function startRecognition() {
   rec.onresult = onResult;
   rec.onerror = e => {
     if (e.error === "not-allowed" || e.error === "service-not-allowed") {
-      wantListening = false;
-      setState("idle", "Microphone permission was blocked. Allow the mic for this site, then tap the orb.");
+      running = false;
+      if (IS_IOS && everListened) {
+        // iPhone blocks restarting the mic without a tap; fall back to tap-to-talk.
+        needsTap = true;
+        setState("idle", "Tap the orb to ask again.");
+        orb.textContent = "Tap to talk";
+      } else {
+        wantListening = false;
+        setState("idle", IS_IOS
+          ? "Microphone blocked. In Safari tap aA → Website Settings → Microphone → Allow, then tap the orb."
+          : "Microphone permission was blocked. Allow the mic for this site, then tap the orb.");
+      }
     }
   };
+  rec.onstart = () => { everListened = true; needsTap = false; };
   rec.onend = () => {
     if (me !== rec) return;  // an older, aborted recognizer finishing late
     running = false;
     // Browsers stop listening every so often; quietly restart while we're supposed to be on.
-    if (wantListening && !orb.classList.contains("thinking") && !orb.classList.contains("speaking")) {
+    if (wantListening && !needsTap && !orb.classList.contains("thinking") && !orb.classList.contains("speaking")) {
       setTimeout(startRecognition, 250);
     }
   };
@@ -205,6 +234,7 @@ function startRecognition() {
 
 function stopRecognition() {
   clearTimeout(questionTimer);
+  clearTimeout(settleTimer);
   awaitingQuestion = false;
   if (rec && running) { try { rec.abort(); } catch (_) {} }
   running = false;
@@ -221,9 +251,9 @@ function listenForQuestion() {
   setState("listening", "Yes? Ask your question.");
   clearTimeout(questionTimer);
   questionTimer = setTimeout(() => {
-    awaitingQuestion = false;
     heardEl.textContent = "";
-    setState("waiting", "Waiting for “Hey Merlin”…");
+    stopRecognition();          // start fresh so the old "hey merlin" isn't heard again
+    setTimeout(backToWaiting, 300);
   }, QUESTION_TIMEOUT_MS);
 }
 
@@ -238,30 +268,41 @@ function chime() {
   } catch (_) {}
 }
 
-function onResult(event) {
-  for (let i = event.resultIndex; i < event.results.length; i++) {
-    const r = event.results[i];
-    const text = r[0].transcript.trim();
-    if (!text) continue;
+// iPhone Safari often never marks speech as "final", so we also act once the words stop changing.
+const SETTLE_MS = IS_IOS ? 1300 : 1800;
+let settleTimer = null;
 
-    if (awaitingQuestion) {
-      heardEl.textContent = text;
-      clearTimeout(questionTimer);
-      if (r.isFinal) return askMerlin(text);
-      questionTimer = setTimeout(() => askMerlin(text), 2500); // finalize if the browser is slow to
-      continue;
-    }
+function stripWake(text) {
+  const m = text.match(WAKE);
+  return m ? text.slice(m.index + m[0].length).trim() : text.trim();
+}
 
-    const m = text.match(WAKE);
-    if (!m) continue;
-    const after = text.slice(m.index + m[0].length).trim();
-    if (r.isFinal) {
-      if (after.split(/\s+/).length >= 2) return askMerlin(after);   // "Hey Merlin, what were sales yesterday?"
-      chime(); listenForQuestion();                                 // just "Hey Merlin"
-    } else {
-      heardEl.textContent = text;
-    }
+function handleSpeech(text) {
+  if (awaitingQuestion) {
+    const q = stripWake(text);           // iPhone may keep "hey merlin" at the front of the same transcript
+    if (q.split(/\s+/).length >= 2) return askMerlin(q);
+    return;
   }
+  if (!WAKE.test(text)) return;
+  const after = stripWake(text);
+  if (after.split(/\s+/).length >= 2) return askMerlin(after);   // "Hey Merlin, what were sales yesterday?"
+  chime(); listenForQuestion();                                  // just "Hey Merlin"
+}
+
+function onResult(event) {
+  // Join everything heard in this listening session; iPhone sometimes splits or regroups results.
+  let text = "", final = true;
+  for (let i = 0; i < event.results.length; i++) {
+    text += " " + event.results[i][0].transcript;
+    if (!event.results[i].isFinal) final = false;
+  }
+  text = text.trim();
+  if (!text) return;
+  if (awaitingQuestion || WAKE.test(text)) heardEl.textContent = text;
+  if (awaitingQuestion) clearTimeout(questionTimer);
+  clearTimeout(settleTimer);
+  if (final) return handleSpeech(text);
+  settleTimer = setTimeout(() => handleSpeech(text), awaitingQuestion ? SETTLE_MS + 700 : SETTLE_MS);
 }
 
 async function keepScreenOn() {
@@ -282,6 +323,7 @@ orb.addEventListener("click", () => {
     backToWaiting();
     return;
   }
+  needsTap = false;
   if (!running) startRecognition();
   chime(); listenForQuestion();
 });
@@ -343,6 +385,8 @@ $("upload").onclick = async () => {
 };
 
 speechSynthesis.onvoiceschanged = () => {};
+$("siriUrl").textContent = location.origin + "/merlin/siri";
+if (IS_IOS) $("iosTip").style.display = "block";
 loadReports();
 </script>
 </body>

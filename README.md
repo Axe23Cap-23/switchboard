@@ -104,11 +104,28 @@ to web → CSV*) and list the link(s) in `MERLIN_SHEET_URLS`.
 | `MERLIN_DATA_DIR` | Folder for uploaded reports (default `merlin_data`). On Render, attach a persistent disk and point this at it, or uploads vanish on every redeploy. |
 | `MERLIN_MODEL` | Override the Claude model. |
 
-**Browsers:** the wake word uses the browser's built-in speech
-recognition. It works best in Chrome on Android or desktop, and works in
-Safari on iPhone. The page has to stay open and on screen (it keeps the
-screen awake). The page must be on HTTPS for the mic to work (Render gives
-you this).
+**On iPhone — two ways to use Merlin:**
+
+1. **Siri shortcut (hands-free, screen off or locked).** iPhones don't
+   allow custom wake words, so you say **"Hey Siri, Merlin"** instead.
+   In the Shortcuts app tap **+**, name the shortcut **Merlin**, and add:
+   - **Dictate Text** (Stop Listening: After Pause)
+   - **Get Contents of URL** — `https://your-server.onrender.com/merlin/siri`,
+     Method **POST**, add header `X-Merlin-Passcode` = your passcode,
+     Request Body **Form** with field `question` = *Dictated Text*
+   - **Speak Text** — *Contents of URL*
+
+   Siri asks your question, Merlin answers, Siri reads it out. Follow-up
+   questions remember the previous few.
+2. **The Merlin page in Safari** (screen on). Open `/merlin` in Safari
+   (not a home-screen icon) and tap the orb once. Merlin then listens for
+   "Hey Merlin". To stop the mic prompt from appearing over and over, tap
+   **aA → Website Settings → Microphone → Allow**. If iPhone stops
+   listening after an answer, the orb says "Tap to talk"; one tap gets it
+   going again.
+
+The page must be on HTTPS for the mic to work (Render gives you this).
+On Android or a computer, Chrome works best for the wake word.
 
 Merlin is also a switchboard bot: send `{"to": "merlin", ...}` to
 `/message`, or ask ChatGPT to use the connector with `to = "merlin"`.

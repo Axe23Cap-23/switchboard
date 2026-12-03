@@ -22,8 +22,8 @@ from pathlib import Path
 
 import anthropic
 import httpx
-from fastapi import APIRouter, Header, HTTPException, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi import APIRouter, Form, Header, HTTPException, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel
 
 DATA_DIR = Path(os.environ.get("MERLIN_DATA_DIR", "merlin_data"))
@@ -180,23 +180,36 @@ async def merlin_page():
     return (Path(__file__).parent / "merlin.html").read_text()
 
 
+async def _answer(question: str, session_id: str) -> str:
+    try:
+        return await ask(question, session_id)
+    except anthropic.AuthenticationError:
+        return "My Claude API key isn't working. Check ANTHROPIC_API_KEY on the server."
+    except anthropic.RateLimitError:
+        return "I'm being rate limited right now. Try again in a moment."
+    except anthropic.APIConnectionError:
+        return "I can't reach Claude right now. Check the server's internet connection."
+    except anthropic.APIStatusError as e:
+        print(f"MERLIN API ERROR {e.status_code}: {e.message}", flush=True)
+        return "Something went wrong talking to Claude. Check the server logs."
+
+
 @router.post("/merlin/ask")
 async def merlin_ask(q: Question, x_merlin_passcode: str | None = Header(default=None)):
     _check(x_merlin_passcode)
     if not q.question.strip():
         raise HTTPException(400, "Empty question.")
-    try:
-        answer = await ask(q.question.strip(), q.session_id)
-    except anthropic.AuthenticationError:
-        answer = "My Claude API key isn't working. Check ANTHROPIC_API_KEY on the server."
-    except anthropic.RateLimitError:
-        answer = "I'm being rate limited right now. Try again in a moment."
-    except anthropic.APIConnectionError:
-        answer = "I can't reach Claude right now. Check the server's internet connection."
-    except anthropic.APIStatusError as e:
-        print(f"MERLIN API ERROR {e.status_code}: {e.message}", flush=True)
-        answer = "Something went wrong talking to Claude. Check the server logs."
-    return {"answer": answer}
+    return {"answer": await _answer(q.question.strip(), q.session_id)}
+
+
+@router.post("/merlin/siri", response_class=PlainTextResponse)
+async def merlin_siri(question: str = Form(""), x_merlin_passcode: str | None = Header(default=None)):
+    """For the iPhone Siri Shortcut: form field in, plain text out (ready for "Speak Text")."""
+    if PASSCODE and x_merlin_passcode != PASSCODE:
+        return PlainTextResponse("Merlin's passcode is missing or wrong in your shortcut.", status_code=401)
+    if not question.strip():
+        return "I didn't catch a question."
+    return await _answer(question.strip(), "siri")
 
 
 @router.post("/merlin/reset")
