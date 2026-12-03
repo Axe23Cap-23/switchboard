@@ -91,7 +91,7 @@ has, asks Claude, and says the answer out loud. You can also say just
 word. Follow-up questions ("and the week before?") work.
 
 **Getting your numbers in:** export reports (for example from Raptor One)
-as CSV or Excel and either upload them under *Reports & settings* on the
+as PDF, CSV or Excel and either upload them under *Reports & settings* on the
 Merlin page or put them in the `merlin_data/` folder. For numbers that
 should stay live, publish a Google Sheet as CSV (*File → Share → Publish
 to web → CSV*) and list the link(s) in `MERLIN_SHEET_URLS`.

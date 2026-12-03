@@ -14,6 +14,7 @@ How it works:
 The voice part (wake word "Hey Merlin", speech-to-text, text-to-speech)
 runs in the browser — see merlin.html.
 """
+import base64
 import csv
 import io
 import os
@@ -30,7 +31,7 @@ DATA_DIR = Path(os.environ.get("MERLIN_DATA_DIR", "merlin_data"))
 SHEET_URLS = [u.strip() for u in os.environ.get("MERLIN_SHEET_URLS", "").split(",") if u.strip()]
 PASSCODE = os.environ.get("MERLIN_PASSCODE", "")
 MODEL = os.environ.get("MERLIN_MODEL", "claude-opus-5-5")
-ALLOWED_EXT = {".csv", ".tsv", ".txt", ".xlsx", ".xlsm"}
+ALLOWED_EXT = {".csv", ".tsv", ".txt", ".xlsx", ".xlsm", ".pdf"}
 MAX_HISTORY_TURNS = 6  # remember the last few questions so follow-ups work
 
 SYSTEM_PROMPT = """You are Merlin, a voice assistant that answers questions about the user's business numbers.
@@ -99,6 +100,8 @@ def list_reports() -> list[dict]:
 async def load_all_numbers() -> str:
     blocks = []
     for r in list_reports():
+        if r["name"].lower().endswith(".pdf"):
+            continue  # PDFs go to Claude as documents; see pdf_documents()
         path = DATA_DIR / r["name"]
         updated = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["updated"]))
         try:
@@ -121,12 +124,29 @@ async def load_all_numbers() -> str:
     return "\n\n".join(blocks)
 
 
+def pdf_documents() -> list[dict]:
+    """PDF reports (e.g. Qlik KPI exports) sent as document blocks, so Claude reads the tables as laid out."""
+    docs = []
+    for r in list_reports():
+        if not r["name"].lower().endswith(".pdf"):
+            continue
+        data = base64.standard_b64encode((DATA_DIR / r["name"]).read_bytes()).decode()
+        updated = time.strftime("%Y-%m-%d %H:%M", time.localtime(r["updated"]))
+        docs.append({
+            "type": "document",
+            "source": {"type": "base64", "media_type": "application/pdf", "data": data},
+            "title": f'{r["name"]} (updated {updated})',
+        })
+    return docs
+
+
 # ---------------------------------------------------------------------------
 # Asking Claude
 # ---------------------------------------------------------------------------
 async def ask(question: str, session_id: str = "default") -> str:
     numbers = await load_all_numbers()
-    if not numbers:
+    docs = pdf_documents()
+    if not numbers and not docs:
         return (
             "I don't have any numbers yet. Upload a report on the Merlin page, "
             "or add CSV or Excel exports to the merlin data folder."
@@ -134,6 +154,13 @@ async def ask(question: str, session_id: str = "default") -> str:
 
     history = _histories.setdefault(session_id, [])
     messages = history + [{"role": "user", "content": question}]
+    if docs:
+        # The PDFs are the same on every question: put them first and cache them.
+        docs[-1]["cache_control"] = {"type": "ephemeral"}
+        messages = [
+            {"role": "user", "content": docs + [{"type": "text", "text": "These are my PDF reports."}]},
+            {"role": "assistant", "content": "Got them. What would you like to know?"},
+        ] + messages
 
     response = await client().beta.messages.create(
         model=MODEL,
@@ -145,7 +172,8 @@ async def ask(question: str, session_id: str = "default") -> str:
             {"type": "text", "text": SYSTEM_PROMPT},
             # The reports are the big, stable part of every request — cache them
             # so repeat questions are faster and cheaper.
-            {"type": "text", "text": numbers, "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": numbers or "(No spreadsheet reports; see the PDF reports.)",
+             "cache_control": {"type": "ephemeral"}},
         ],
         messages=messages,
     )
