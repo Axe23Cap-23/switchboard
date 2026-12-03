@@ -106,17 +106,19 @@ to web → CSV*) and list the link(s) in `MERLIN_SHEET_URLS`.
 
 **On iPhone — two ways to use Merlin:**
 
-1. **Siri shortcut (hands-free, screen off or locked).** iPhones don't
-   allow custom wake words, so you say **"Hey Siri, Merlin"** instead.
-   In the Shortcuts app tap **+**, name the shortcut **Merlin**, and add:
+1. **Merlin button — double-tap the back of your phone (no Siri).**
+   Works with the screen off or locked. In the Shortcuts app tap **+**,
+   name the shortcut **Merlin**, and add:
    - **Dictate Text** (Stop Listening: After Pause)
-   - **Get Contents of URL** — `https://your-server.onrender.com/merlin/siri`,
+   - **Get Contents of URL** — `https://your-server.onrender.com/merlin/voice`,
      Method **POST**, add header `X-Merlin-Passcode` = your passcode,
      Request Body **Form** with field `question` = *Dictated Text*
    - **Speak Text** — *Contents of URL*
 
-   Siri asks your question, Merlin answers, Siri reads it out. Follow-up
-   questions remember the previous few.
+   Then **Settings → Accessibility → Touch → Back Tap → Double Tap →
+   Merlin**. (On iPhones with an Action Button you can use **Settings →
+   Action Button → Shortcut → Merlin** instead.) Double-tap, ask, and
+   Merlin answers out loud. Follow-up questions remember the previous few.
 2. **The Merlin page in Safari** (screen on). Open `/merlin` in Safari
    (not a home-screen icon) and tap the orb once. Merlin then listens for
    "Hey Merlin". To stop the mic prompt from appearing over and over, tap

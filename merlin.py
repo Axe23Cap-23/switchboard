@@ -40,6 +40,8 @@ Your answers are read aloud by a text-to-speech voice, so:
 - No markdown, bullet points, tables, or emoji. Write numbers the way a person would say them ("about 12.4 thousand dollars", "up 3 percent versus last year").
 - Round sensibly for speech, but keep exact figures when the user asks for them.
 
+Questions come from speech-to-text, so words may be misheard (for example "cells" for "sales", "mens" for "men's", wrong department or store names). Read the question as the closest thing that makes sense for this data rather than answering it literally.
+
 Use only the data below. If the data doesn't contain the answer, say so plainly and say which report would have it. Never invent a number. If a question is ambiguous (which week, which department), give the most likely reading and say which one you used. When you do math (totals, differences, percent change), do it carefully from the rows.
 
 Each report is shown with its file name and when it was last updated."""
@@ -202,14 +204,14 @@ async def merlin_ask(q: Question, x_merlin_passcode: str | None = Header(default
     return {"answer": await _answer(q.question.strip(), q.session_id)}
 
 
-@router.post("/merlin/siri", response_class=PlainTextResponse)
-async def merlin_siri(question: str = Form(""), x_merlin_passcode: str | None = Header(default=None)):
-    """For the iPhone Siri Shortcut: form field in, plain text out (ready for "Speak Text")."""
+@router.post("/merlin/voice", response_class=PlainTextResponse)
+async def merlin_voice(question: str = Form(""), x_merlin_passcode: str | None = Header(default=None)):
+    """For the iPhone Merlin shortcut (Back Tap / Action Button): form field in, plain text out."""
     if PASSCODE and x_merlin_passcode != PASSCODE:
         return PlainTextResponse("Merlin's passcode is missing or wrong in your shortcut.", status_code=401)
     if not question.strip():
         return "I didn't catch a question."
-    return await _answer(question.strip(), "siri")
+    return await _answer(question.strip(), "voice")
 
 
 @router.post("/merlin/reset")

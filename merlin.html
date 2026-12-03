@@ -63,8 +63,8 @@
 <div id="heard"></div>
 <div id="warn" class="warn"></div>
 <div id="iosTip" class="warn" style="display:none;color:var(--muted)">
-  iPhone tip: keep this Safari tab open with the screen on. For hands-free use with the screen off,
-  set up the Siri shortcut (see <b>Reports &amp; settings</b>).
+  iPhone tip: keep this Safari tab open with the screen on. To ask with the screen off,
+  set up the Merlin button: double-tap the back of your phone (see <b>Reports &amp; settings</b>).
 </div>
 
 <div class="row">
@@ -85,16 +85,18 @@
     <input id="pass" type="password" placeholder="Passcode (if the server set one)" autocomplete="off">
     <button class="small" id="savepass">Save</button>
   </div>
-  <div id="siri" style="margin-top:14px;line-height:1.5">
-    <b style="color:var(--text)">Siri shortcut (iPhone, hands-free)</b><br>
-    Lets you say <b>"Hey Siri, Merlin"</b> even with the phone locked. In the Shortcuts app tap <b>+</b>, name it <b>Merlin</b>, and add:
+  <div id="button" style="margin-top:14px;line-height:1.5">
+    <b style="color:var(--text)">Merlin button (iPhone, no Siri)</b><br>
+    Ask Merlin by double-tapping the back of your phone, even when it's locked. In the Shortcuts app tap <b>+</b>, name it <b>Merlin</b>, and add:
     <ol style="padding-left:20px;margin:6px 0">
       <li><b>Dictate Text</b> (Stop Listening: After Pause)</li>
-      <li><b>Get Contents of URL</b> — URL <code id="siriUrl"></code>, Method <b>POST</b>,
+      <li><b>Get Contents of URL</b> — URL <code id="voiceUrl"></code>, Method <b>POST</b>,
           Headers: <code>X-Merlin-Passcode</code> = your passcode,
           Request Body <b>Form</b>: <code>question</code> = <i>Dictated Text</i></li>
       <li><b>Speak Text</b> — <i>Contents of URL</i></li>
     </ol>
+    Then go to <b>Settings → Accessibility → Touch → Back Tap → Double Tap → Merlin</b>.
+    (Have an Action Button? <b>Settings → Action Button → Shortcut → Merlin</b> works too.)
   </div>
   <div class="row">
     <button class="small" id="reset">Forget this conversation</button>
@@ -385,7 +387,7 @@ $("upload").onclick = async () => {
 };
 
 speechSynthesis.onvoiceschanged = () => {};
-$("siriUrl").textContent = location.origin + "/merlin/siri";
+$("voiceUrl").textContent = location.origin + "/merlin/voice";
 if (IS_IOS) $("iosTip").style.display = "block";
 loadReports();
 </script>
