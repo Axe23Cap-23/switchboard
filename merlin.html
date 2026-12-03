@@ -78,7 +78,7 @@
   <summary>Reports &amp; settings</summary>
   <div id="reports" style="margin-top:10px">Loading…</div>
   <div class="row">
-    <input id="file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm" multiple style="flex:1;color:var(--muted)">
+    <input id="file" type="file" accept=".csv,.tsv,.txt,.xlsx,.xlsm,.pdf" multiple style="flex:1;color:var(--muted)">
     <button class="small" id="upload">Upload</button>
   </div>
   <div class="row">
@@ -352,7 +352,7 @@ async function loadReports() {
   try {
     const { reports, sheets } = await api("/merlin/reports");
     box.innerHTML = "";
-    if (!reports.length && !sheets) box.textContent = "No reports yet. Upload CSV or Excel exports below.";
+    if (!reports.length && !sheets) box.textContent = "No reports yet. Upload PDF, CSV or Excel reports below.";
     reports.forEach(r => {
       const row = document.createElement("div");
       row.className = "report";
